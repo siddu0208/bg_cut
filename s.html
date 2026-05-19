@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cutout — AI Background Remover</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg:        #0a0a0a;
+      --surface:   #111111;
+      --border:    #1f1f1f;
+      --accent:    #c8f135;
+      --accent-2:  #ff5e3a;
+      --text:      #e8e4dc;
+      --muted:     #5a5a5a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+      opacity: 0.035;
+      pointer-events: none;
+      z-index: 1000;
+    }
+    .blob { position: fixed; border-radius: 50%; filter: blur(120px); opacity: 0.12; pointer-events: none; }
+    .blob-1 { width: 600px; height: 600px; background: var(--accent); top: -200px; right: -150px; animation: drift 18s ease-in-out infinite alternate; }
+    .blob-2 { width: 400px; height: 400px; background: var(--accent-2); bottom: -100px; left: -100px; animation: drift 22s ease-in-out infinite alternate-reverse; }
+    @keyframes drift {
+      from { transform: translate(0,0) scale(1); }
+      to   { transform: translate(40px,30px) scale(1.08); }
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 2.5rem;
+      display: flex; align-items: center; justify-content: space-between;
+      position: relative; z-index: 10;
+    }
+    .logo { font-family: 'Playfair Display', serif; font-size: 1.35rem; letter-spacing: -0.02em; color: var(--text); }
+    .logo span { color: var(--accent); font-style: italic; }
+    .badge {
+      font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--muted);
+      border: 1px solid var(--border); padding: 0.3rem 0.75rem; border-radius: 999px;
+    }
+    .hero-label {
+      font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.2em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 1.25rem;
+      display: flex; align-items: center; gap: 0.6rem;
+    }
+    .hero-label::before { content: ''; display: inline-block; width: 24px; height: 1px; background: var(--accent); }
+    h1 { font-family: 'Playfair Display', serif; font-size: clamp(2.8rem, 6vw, 5rem); line-height: 1.05; letter-spacing: -0.03em; color: var(--text); margin-bottom: 1.5rem; }
+    h1 em { font-style: italic; color: var(--accent); }
+    .hero-sub { font-size: 1rem; color: var(--muted); max-width: 400px; line-height: 1.7; font-weight: 300; }
+
+    /* ── Drop zone ── */
+    .drop-zone {
+      border: 1.5px dashed var(--border); border-radius: 16px; padding: 3rem 2rem;
+      text-align: center; transition: all 0.3s ease; cursor: pointer;
+      background: var(--surface); position: relative; overflow: hidden;
+    }
+    .drop-zone::before {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(200,241,53,0.06) 0%, transparent 70%);
+      opacity: 0; transition: opacity 0.4s;
+    }
+    .drop-zone:hover::before, .drop-zone.drag-over::before { opacity: 1; }
+    .drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent); border-style: solid; }
+    .drop-icon {
+      width: 48px; height: 48px; margin: 0 auto 1rem;
+      border: 1.5px solid var(--border); border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color 0.3s, background 0.3s;
+    }
+    .drop-zone:hover .drop-icon, .drop-zone.drag-over .drop-icon { border-color: var(--accent); background: rgba(200,241,53,0.08); }
+    .drop-zone:hover .drop-icon svg, .drop-zone.drag-over .drop-icon svg { stroke: var(--accent); }
+    .drop-text-primary { font-size: 0.95rem; font-weight: 500; color: var(--text); margin-bottom: 0.35rem; }
+    .drop-text-secondary { font-family: 'DM Mono', monospace; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.05em; }
+
+    /* ── Buttons ── */
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 0.6rem;
+      background: var(--accent); color: #0a0a0a;
+      font-family: 'DM Mono', monospace; font-size: 0.78rem; font-weight: 500;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 0.875rem 2rem; border-radius: 999px; border: none;
+      cursor: pointer; transition: all 0.25s ease; width: 100%; justify-content: center;
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(200,241,53,0.25); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+    .btn-download {
+      display: inline-flex; align-items: center; gap: 0.6rem;
+      background: transparent; color: var(--accent);
+      font-family: 'DM Mono', monospace; font-size: 0.75rem; font-weight: 500;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 0.75rem 1.5rem; border-radius: 999px; border: 1.5px solid var(--accent);
+      cursor: pointer; transition: all 0.25s ease; text-decoration: none;
+    }
+    .btn-download:hover { background: rgba(200,241,53,0.1); transform: translateY(-1px); }
+
+    /* ── Preview cards ── */
+    .preview-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+    .preview-card-label {
+      font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--muted);
+      padding: 0.85rem 1rem; border-bottom: 1px solid var(--border);
+    }
+    .preview-img-wrap {
+      padding: 1.5rem; display: flex; align-items: center; justify-content: center; min-height: 220px;
+      background-image:
+        linear-gradient(45deg, #1a1a1a 25%, transparent 25%),
+        linear-gradient(-45deg, #1a1a1a 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1a1a1a 75%),
+        linear-gradient(-45deg, transparent 75%, #1a1a1a 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    }
+    .preview-img-wrap img { max-height: 200px; max-width: 100%; object-fit: contain; border-radius: 8px; }
+
+    /* ── Misc ── */
+    .spinner-ring {
+      width: 36px; height: 36px;
+      border: 2px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .progress-bar-track { height: 2px; background: var(--border); border-radius: 999px; overflow: hidden; margin-top: 1rem; }
+    .progress-bar-fill { height: 100%; background: var(--accent); border-radius: 999px; width: 0%; transition: width 0.3s ease; }
+    .model-banner {
+      display: flex; align-items: center; gap: 0.75rem;
+      background: rgba(200,241,53,0.05); border: 1px solid rgba(200,241,53,0.15);
+      border-radius: 10px; padding: 0.75rem 1rem;
+      font-family: 'DM Mono', monospace; font-size: 0.7rem;
+      color: rgba(200,241,53,0.8); letter-spacing: 0.04em; margin-bottom: 1rem;
+      transition: opacity 0.6s ease;
+    }
+    .model-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; flex-shrink: 0; animation: pulse-dot 1.4s ease-in-out infinite; }
+    @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .stats-strip { display: flex; gap: 2rem; border-top: 1px solid var(--border); padding-top: 1.5rem; margin-top: 1.5rem; }
+    .stat-item { display: flex; flex-direction: column; gap: 0.2rem; }
+    .stat-val { font-family: 'Playfair Display', serif; font-size: 1.5rem; color: var(--accent); }
+    .stat-lbl { font-family: 'DM Mono', monospace; font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    .fade-in { animation: fadeIn 0.5s ease forwards; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    .error-box {
+      background: rgba(255,94,58,0.08); border: 1px solid rgba(255,94,58,0.3);
+      border-radius: 10px; padding: 0.875rem 1.25rem;
+      font-family: 'DM Mono', monospace; font-size: 0.75rem; color: var(--accent-2); letter-spacing: 0.03em;
+    }
+    .hidden { display: none !important; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+  </style>
+</head>
+<body>
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+
+  <header>
+    <div class="logo">Cut<span>out</span></div>
+    <div class="badge">AI · 100% In-Browser</div>
+  </header>
+
+  <!-- FILE INPUT: lives OUTSIDE the drop zone so its click event
+       cannot bubble back up into the drop zone and cause a re-trigger loop. -->
+  <input type="file" id="fileInput" accept="image/*" style="display:none; position:absolute; left:-9999px;">
+
+  <main class="relative z-10 max-w-6xl mx-auto px-6 py-16">
+    <div class="grid lg:grid-cols-2 gap-16 items-start">
+
+      <!-- Left -->
+      <div>
+        <div class="hero-label">Runs entirely in your browser</div>
+        <h1>Remove <em>any</em><br>background.</h1>
+        <p class="hero-sub mb-10">
+          Drop your image. Our on-device AI erases the background in seconds — transparent PNG, no server, no upload.
+        </p>
+
+        <!-- Model status banner -->
+        <div class="model-banner" id="modelBanner">
+          <div class="model-dot" id="modelDot"></div>
+          <span id="modelStatus">Loading AI model…</span>
+        </div>
+
+        <!-- Drop zone (NO input element inside) -->
+        <div class="drop-zone mb-4" id="dropZone">
+          <div class="drop-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5a5a5a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <p class="drop-text-primary">Drop image here or <span style="color:var(--accent)">browse</span></p>
+          <p class="drop-text-secondary mt-1">PNG · JPG · WEBP · up to 50 MB</p>
+        </div>
+
+        <!-- Filename -->
+        <div id="fileNameDisplay" class="hidden mb-4" style="font-family:'DM Mono',monospace;font-size:0.72rem;color:var(--muted);letter-spacing:0.05em;padding:0 0.25rem;">
+          <span id="fileNameText"></span>
+        </div>
+
+        <!-- Remove button -->
+        <button class="btn-primary" id="removeBtn" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>
+          </svg>
+          <span id="removeBtnLabel">Remove Background</span>
+        </button>
+
+        <!-- Progress bar -->
+        <div id="progressWrap" class="hidden">
+          <div class="progress-bar-track">
+            <div class="progress-bar-fill" id="progressFill"></div>
+          </div>
+          <p id="progressLabel" style="font-family:'DM Mono',monospace;font-size:0.68rem;color:var(--muted);letter-spacing:0.08em;margin-top:0.5rem;">Processing…</p>
+        </div>
+
+        <!-- Error -->
+        <div id="errorBox" class="error-box hidden mt-4"></div>
+
+        <!-- Stats -->
+        <div class="stats-strip">
+          <div class="stat-item"><span class="stat-val">100%</span><span class="stat-lbl">Client-side</span></div>
+          <div class="stat-item"><span class="stat-val">&lt;15s</span><span class="stat-lbl">Avg. process time</span></div>
+          <div class="stat-item"><span class="stat-val">Free</span><span class="stat-lbl">No watermarks</span></div>
+        </div>
+      </div>
+
+      <!-- Right: Previews -->
+      <div class="flex flex-col gap-5">
+
+        <!-- Original -->
+        <div class="preview-card">
+          <div class="preview-card-label">Original</div>
+          <div class="preview-img-wrap">
+            <div id="originalEmpty" style="text-align:center;">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2a2a2a" stroke-width="1.5" style="margin:0 auto 0.75rem">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="M21 15l-5-5L5 21"/>
+              </svg>
+              <p style="font-family:'DM Mono',monospace;font-size:0.65rem;color:#2a2a2a;letter-spacing:0.1em;">No image loaded</p>
+            </div>
+            <img id="originalImg" class="hidden" alt="Original preview">
+          </div>
+        </div>
+
+        <!-- Result -->
+        <div class="preview-card">
+          <div class="preview-card-label" style="display:flex;align-items:center;justify-content:space-between;">
+            <span>Result</span>
+            <a id="downloadBtn" class="btn-download hidden" href="#" download="cutout-result.png">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Download PNG
+            </a>
+          </div>
+          <div class="preview-img-wrap">
+            <div id="resultEmpty" style="text-align:center;">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2a2a2a" stroke-width="1.5" style="margin:0 auto 0.75rem">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                <path d="M2 17l10 5 10-5"/>
+                <path d="M2 12l10 5 10-5"/>
+              </svg>
+              <p style="font-family:'DM Mono',monospace;font-size:0.65rem;color:#2a2a2a;letter-spacing:0.1em;">Awaiting processing</p>
+            </div>
+            <div id="spinnerWrap" class="hidden" style="text-align:center;">
+              <div class="spinner-ring" style="margin:0 auto 0.75rem"></div>
+              <p id="spinnerLabel" style="font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:0.1em;">Running model…</p>
+            </div>
+            <img id="resultImg" class="hidden fade-in" alt="Background removed">
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <footer style="border-top:1px solid var(--border);padding:1.5rem 2.5rem;display:flex;align-items:center;justify-content:space-between;position:relative;z-index:10;">
+    <span style="font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:0.1em;">Powered by Node.js · Express</span>
+    <span style="font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:0.1em;">© 2025 Cutout</span>
+  </footer>
+
+  <script>
+    // ── DOM refs ──
+    const dropZone        = document.getElementById('dropZone');
+    const fileInput       = document.getElementById('fileInput');
+    const removeBtn       = document.getElementById('removeBtn');
+    const removeBtnLabel  = document.getElementById('removeBtnLabel');
+    const originalEmpty   = document.getElementById('originalEmpty');
+    const originalImg     = document.getElementById('originalImg');
+    const resultEmpty     = document.getElementById('resultEmpty');
+    const spinnerWrap     = document.getElementById('spinnerWrap');
+    const spinnerLabel    = document.getElementById('spinnerLabel');
+    const resultImg       = document.getElementById('resultImg');
+    const downloadBtn     = document.getElementById('downloadBtn');
+    const progressWrap    = document.getElementById('progressWrap');
+    const progressFill    = document.getElementById('progressFill');
+    const progressLabel   = document.getElementById('progressLabel');
+    const errorBox        = document.getElementById('errorBox');
+    const fileNameDisplay = document.getElementById('fileNameDisplay');
+    const fileNameText    = document.getElementById('fileNameText');
+
+    let selectedFile = null;
+
+    // ── Drop zone click → open file picker ──
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    // ── Drag & drop ──
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      const f = e.dataTransfer.files[0];
+      if (f && f.type.startsWith('image/')) handleFile(f);
+    });
+
+    // ── File input change ──
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) handleFile(fileInput.files[0]);
+    });
+
+    // ── Handle selected file ──
+    function handleFile(file) {
+      if (file.size > 50 * 1024 * 1024) { showError('File too large. Max 50 MB.'); return; }
+      selectedFile = file;
+
+      fileNameText.textContent = `↑ ${file.name}`;
+      fileNameDisplay.classList.remove('hidden');
+
+      // Show original preview
+      const reader = new FileReader();
+      reader.onload = e => {
+        originalEmpty.classList.add('hidden');
+        originalImg.src = e.target.result;
+        originalImg.classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+
+      resetResult();
+      hideError();
+      removeBtn.disabled = false;
+    }
+
+    // ── Result panel state helpers ──
+    function resetResult() {
+      resultEmpty.classList.remove('hidden');
+      spinnerWrap.classList.add('hidden');
+      resultImg.classList.add('hidden');
+      resultImg.src = '';
+      downloadBtn.classList.add('hidden');
+    }
+    function showSpinner(label) {
+      resultEmpty.classList.add('hidden');
+      resultImg.classList.add('hidden');
+      spinnerWrap.classList.remove('hidden');
+      if (label) spinnerLabel.textContent = label;
+    }
+    function showResult(url) {
+      spinnerWrap.classList.add('hidden');
+      resultImg.src = url;
+      resultImg.classList.remove('hidden');
+    }
+
+    // ── Remove Background ──
+    removeBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+
+      removeBtn.disabled = true;
+      removeBtnLabel.textContent = 'Processing…';
+      hideError();
+
+      progressWrap.classList.remove('hidden');
+      progressFill.style.width = '0%';
+      progressLabel.textContent = 'Uploading…';
+      showSpinner('Uploading…');
+
+      const formData = new FormData();
+      formData.append('image', selectedFile);
+
+      try {
+        const response = await fetch('/remove-bg', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server error: ${response.statusText}`);
+        }
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        showResult(url);
+
+        downloadBtn.href     = url;
+        downloadBtn.download = `cutout-${selectedFile.name.replace(/\.[^.]+$/, '')}.png`;
+        downloadBtn.classList.remove('hidden');
+
+        progressFill.style.width  = '100%';
+        progressLabel.textContent = 'Done!';
+        setTimeout(() => progressWrap.classList.add('hidden'), 1400);
+
+      } catch (err) {
+        console.error(err);
+        resetResult();
+        showError(`Failed: ${err.message || 'Unknown error'}. Try a different image or reload.`);
+        progressFill.style.width  = '0%';
+        progressLabel.textContent = 'Failed.';
+        setTimeout(() => progressWrap.classList.add('hidden'), 1400);
+      } finally {
+        removeBtn.disabled = false;
+        removeBtnLabel.textContent = 'Remove Background';
+      }
+    });
+
+    function showError(msg) { errorBox.textContent = '⚠ ' + msg; errorBox.classList.remove('hidden'); }
+    function hideError()    { errorBox.classList.add('hidden'); }
+  </script>
+</body>
+</html>

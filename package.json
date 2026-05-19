@@ -1,0 +1,14 @@
+{
+  "name": "background-remover",
+  "version": "1.0.0",
+  "description": "A Node.js backend for removing image backgrounds.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@imgly/background-removal-node": "^1.4.5",
+    "express": "^4.19.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}
